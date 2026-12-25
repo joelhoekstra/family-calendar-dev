@@ -112,10 +112,20 @@ async function run(){
   await page.locator('#profileDialog').waitFor({state:'hidden'});
   await page.getByRole('button',{name:'Taylor',exact:true}).locator('img').waitFor();
   await page.locator('#addButton').click();
+  assert.equal(await page.locator('#choreMember option:checked').textContent(),'Taylor');
   await page.locator('#choreTitle').fill('Taylor chore');
   await page.locator('#choreSave').click();
   await page.getByRole('button',{name:'Complete: Taylor chore'}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Mark incomplete: Water the plants'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Mark incomplete: Water the plants'}).count(),1);
+  const openCount=await page.locator('#progress').textContent();
+  for(const person of ['Everyone','Alex','Taylor']){
+    await page.locator('#memberList .member-tile').filter({hasText:person}).click();
+    assert.equal(await page.locator('#choreHeading').textContent(),'Chores');
+    assert.equal(await page.locator('#progress').textContent(),openCount);
+    await page.getByRole('button',{name:'Complete: Taylor chore'}).waitFor();
+    await page.getByRole('button',{name:'Mark incomplete: Water the plants'}).waitFor();
+    assert.match(await page.locator('#chores .chore-info').filter({hasText:'Taylor chore'}).innerText(),/Taylor/);
+  }
   await page.locator('#addNote').click();
   await page.locator('#noteText').fill('Bring lunch and shoes');
   await page.locator('#noteSave').click();
@@ -182,7 +192,7 @@ async function run(){
   await page.setViewportSize({width:390,height:844});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.deepEqual(errors,[]);
-  console.log('PASS: portrait and phone layout, sample events, add/complete chore, name/photo upload, profile filter, sticky notes, sample weather, reload persistence');
+  console.log('PASS: portrait and phone layout, sample events, add/complete chore, name/photo upload, shared household chore list, sticky notes, sample weather, reload persistence');
   await page.goto(base+'/docs/');
   await page.locator('#setup').waitFor({state:'visible'});
   await page.locator('#url').fill('https://example.com/');
