@@ -47,6 +47,9 @@ async function run(){
   await page.getByRole('button',{name:'Open event: School pickup'}).waitFor();
   await page.locator('#viewMonth').click();
   assert.ok([28,35,42].includes(await page.locator('#days .day').count()));
+  assert.deepEqual(await page.locator('#calWeekdays span').allTextContents(),['Sun','Mon','Tue','Wed','Thu','Fri','Sat']);
+  assert.match(await page.locator('#days .day').first().getAttribute('aria-label'),/^Sunday,/);
+  assert.match(await page.locator('#days .day').last().getAttribute('aria-label'),/^Saturday,/);
   await page.locator('#addEvent').click();
   await page.locator('#eventTitle').fill('Test event');
   const who=name=>page.locator('#eventPeople').getByRole('button',{name,exact:true});

@@ -9,7 +9,7 @@ const el=()=>({
 });
 const $=id=>{if(!elements.has(id))elements.set(id,el());return elements.get(id);};
 class Clock extends Date{static now(){return this.ms;} constructor(...args){super(...(args.length?args:[Clock.ms]));}}
-Clock.ms=Date.parse('2026-12-26T17:00:00Z'); // Saturday in Ontario, crosses Monday in three-day mode.
+Clock.ms=Date.parse('2026-12-26T17:00:00Z'); // Saturday in Ontario, crosses Sunday in three-day mode.
 const c=vm.createContext({
   window:{addEventListener(){}},document:{createElement:el,getElementById:$,querySelectorAll:()=>[]},navigator:{onLine:true},
   setInterval(fn,ms){timers.push({fn,ms});},localStorage:{getItem:k=>saved.get(k)||null,setItem:(k,v)=>saved.set(k,v),removeItem:k=>saved.delete(k)},
@@ -34,11 +34,11 @@ const selectDay=d=>c.chooseCalendarDate(d);
   assert.deepEqual(dates(),['2026-12-26']);assert.deepEqual(titles(0),['Oats','Chili']);
   assert.equal($('mealViewDay').attributes['aria-pressed'],'true');
   selectDay('2027-02-17');c.setCalendarView('month');c.navigateCalendar(1);
-  assert.deepEqual(dates(),['2026-12-26']);assert.deepEqual(reads,['2026-12-21']);
+  assert.deepEqual(dates(),['2026-12-26']);assert.deepEqual(reads,['2026-12-20']);
   const calendar=run('[selected,calendarAnchor,displayPrefs.view].join()');
   $('mealViewThree').onclick();await pending();
   assert.deepEqual(dates(),['2026-12-26','2026-12-27','2026-12-28']);
-  assert.deepEqual(reads,['2026-12-21','2026-12-21','2026-12-28']);
+  assert.deepEqual(reads,['2026-12-20','2026-12-20','2026-12-27']);
   assert.deepEqual(titles(2),['Wraps']);assert.equal(rows(1)[0].className,'meal-empty-day');
   await rows(2)[0].onclick();
   assert.equal($('mealDatePicker').value,'2026-12-28');assert.equal($('mealTitle').value,'Wraps');
@@ -49,8 +49,8 @@ const selectDay=d=>c.chooseCalendarDate(d);
   $('mealNext').onclick();await pending();assert.equal(dates()[0],'2027-01-01');
   $('mealJumpToday').onclick();await pending();assert.equal(dates()[0],'2026-12-26');
   $('mealViewWeek').onclick();await pending();assert.equal(dates().length,7);
-  assert.equal(dates()[0],'2026-12-21');assert.equal(dates()[6],'2026-12-27');
-  $('mealNext').onclick();await pending();assert.equal(dates()[0],'2026-12-28');assert.equal(dates()[6],'2027-01-03');
+  assert.equal(dates()[0],'2026-12-20');assert.equal(dates()[6],'2026-12-26');
+  $('mealNext').onclick();await pending();assert.equal(dates()[0],'2026-12-27');assert.equal(dates()[6],'2027-01-02');
   await $('planMeals').onclick();assert.equal($('mealDatePicker').value,'2027-01-02');$('mealPlannerClose').onclick();
   assert.equal(run("layoutPrefs(readStorage(layoutKey)).mealView"),'week');
   assert.equal(run('[selected,calendarAnchor,displayPrefs.view].join()'),calendar);
@@ -64,8 +64,8 @@ const selectDay=d=>c.chooseCalendarDate(d);
   c.showMealPeriod('2027-03-13');$('mealViewThree').onclick();await pending();
   assert.deepEqual(dates(),['2027-03-13','2027-03-14','2027-03-15']); // DST
   const previous=c.rpc;
-  c.rpc=async(name,...args)=>{if(name==='getMeals'&&args[1]==='2027-04-05')throw new Error('offline');return previous(name,...args);};
-  c.showMealPeriod('2027-04-04');await pending();
+  c.rpc=async(name,...args)=>{if(name==='getMeals'&&args[1]==='2027-04-04')throw new Error('offline');return previous(name,...args);};
+  c.showMealPeriod('2027-04-03');await pending();
   assert.equal(rows(0)[0].className,'meal-empty-day');assert.match(rows(1)[0].textContent,/unavailable/);
   c.rpc=previous;c.syncVisibleMeals();await pending();assert.equal(rows(1)[0].className,'meal-empty-day');
   assert.equal(run('[selected,calendarAnchor,displayPrefs.view].join()'),calendar);

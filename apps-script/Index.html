@@ -816,7 +816,7 @@
     if(view==='month'){
       const first=month+'-01',parts=first.split('-').map(Number);
       const daysInMonth=new Date(Date.UTC(parts[0],parts[1],0)).getUTCDate();
-      from=weekStart(first);count=Math.ceil((((dayAt(first).getUTCDay()+6)%7)+daysInMonth)/7)*7;
+      from=weekStart(first);count=Math.ceil((dayAt(first).getUTCDay()+daysInMonth)/7)*7;
     }
     const days=Array.from({length:count},(_,i)=>calendarDateShift(from,i));
     return {from:days[0]<'2000-01-01'?'2000-01-01':days[0],to:days[count-1]>'2100-12-31'?'2100-12-31':days[count-1],days,month};
@@ -832,7 +832,7 @@
     for(const [v,el] of [['day','viewDay'],['three','viewThree'],['week','viewWeek'],['month','viewMonth']])$(el).setAttribute('aria-pressed',String(v===view));
     const days=$('days');days.dataset.view=view;days.replaceChildren();days.hidden=view==='day'||view==='three';
     $('calWeekdays').hidden=view!=='month';const weekdays=$('calWeekdays');weekdays.replaceChildren();
-    if(view==='month')for(const name of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])weekdays.append(newEl('span',name));
+    if(view==='month')for(const name of ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'])weekdays.append(newEl('span',name));
     $('range').textContent=view==='month'?fmt(dayAt(p.month+'-01'),{month:'long',year:'numeric'}):view==='day'?fmt(dayAt(p.days[0]),{weekday:'short',month:'short',day:'numeric',year:'numeric'}):fmt(dayAt(p.days[0]),{month:'short',day:'numeric'})+' – '+fmt(dayAt(p.days[p.days.length-1]),{month:'short',day:'numeric',year:'numeric'});
     if(!days.hidden)for(const date of p.days){
       const d=dayAt(date),events=eventsInDay(date,list),b=newEl('button',undefined,'day');b.type='button';
@@ -1208,7 +1208,7 @@
 
   // Shared daily meal plans, with independent weekly fetches.
   function mealDateLabel(d){return d===dateKey(new Date())?'Today':fmt(dayAt(d),{weekday:'long',month:'short',day:'numeric'});}
-  function weekStart(d){const day=dayAt(d);return dateKey(dayAt(d,-((day.getUTCDay()+6)%7)));}
+  function weekStart(d){return calendarDateShift(d,-dayAt(d).getUTCDay());}
   function mealLabel(slot){return mealSlots.find(x=>x[0]===slot)?.[1]||'Meal';}
   function mealMessage(id,message='',warn=false){$(id).textContent=message;$(id).dataset.kind=warn?'warn':'ok';}
   function mealFor(d,slot){return (mealCache.get(d)||[]).find(m=>m.slot===slot);}

@@ -145,7 +145,7 @@ new vm.Script(js.replace(/\n  start\(\);\s*$/, '')).runInContext(context);
   const layout=context.layoutPrefs('{"view":"month","sections":{"Calendar":"collapsed","Meals":"hidden","Weather":"collapsed","Notes":"bogus"}}');
   assert.equal(layout.view,'month');assert.equal(layout.sections.Calendar,'collapsed');assert.equal(layout.sections.Meals,'hidden');assert.equal(layout.sections.Weather,'expanded');assert.equal(layout.sections.Notes,'expanded');
   const three=context.calendarPeriod('2026-12-19','three'),week=context.calendarPeriod('2026-12-19','week'),month=context.calendarPeriod('2026-08-01','month');
-  assert.equal(three.days.length,3);assert.equal(week.from,'2026-12-14');assert.equal(week.to,'2026-12-20');assert.equal(month.days.length,42);assert.equal(month.from,'2026-07-27');assert.equal(month.to,'2026-09-06');
+  assert.equal(three.days.length,3);assert.equal(week.from,'2026-12-13');assert.equal(week.to,'2026-12-19');assert.equal(month.days.length,42);assert.equal(month.from,'2026-07-26');assert.equal(month.to,'2026-09-05');
   assert.equal(context.validCalendarDate('2026-02-31'),false);
   const event={title:'Test appointment',date:'2026-12-20',endDate:'2026-12-20',startTime:'10:00',endTime:'11:00',allDay:false,location:'Clinic',description:'Bring card'};
   const eventRequest=crypto.randomUUID(),added=await api('createCalendarEvent','demo',eventRequest,event);
