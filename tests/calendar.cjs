@@ -11,6 +11,9 @@ function midnight(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate());}
 function makeEvent(title,start,end,options={},allDay=false){
   const id='event-'+(++counter)+'@google.com';
   const obj={title,start:allDay?midnight(start):start,end:allDay?midnight(end):end,allDay,loc:options.location||'',desc:options.description||'',owned:true,repeat:false,guests:[],type:'DEFAULT',updated:new Date(++revision),
+    tags:new Map(),getTag(k){return this.tags.get(k)||null},
+    setTag(k,v){this.tags.set(k,v);this.updated=new Date(++revision);return this},
+    deleteTag(k){this.tags.delete(k);this.updated=new Date(++revision);return this},
     getId:()=>id,getTitle(){return this.title},getStartTime(){return this.start},getEndTime(){return this.end},isAllDayEvent(){return this.allDay},
     getAllDayStartDate(){return this.start},getAllDayEndDate(){return this.end},getLocation(){return this.loc},getDescription(){return this.desc},
     isOwnedByMe(){return this.owned},isRecurringEvent(){return this.repeat},getGuestList(){return this.guests},getEventType(){return this.type},getLastUpdated(){return this.updated},
@@ -62,6 +65,36 @@ assert.throws(()=>ctx.deleteCalendarEvent(key,created.id,updated.revision),/Goog
 events.get(created.id).owned=true;
 assert.equal(ctx.deleteCalendarEvent(key,created.id,updated.revision).ok,true);assert.equal(events.size,0);
 assert.equal(ctx.deleteCalendarEvent(key,created.id,updated.revision).ok,true);
+// Profile IDs survive a full read without changing Google event fields or adding guests.
+const a=crypto.randomUUID(),b=crypto.randomUUID(),archived=crypto.randomUUID(),unknown=crypto.randomUUID();
+const people=ss.insertSheet('Members');people.appendRow(['ID','Name','Photo','Archived']);
+people.appendRow([a,'Alex','photo-a',false]);people.appendRow([b,'Sam','',false]);people.appendRow([archived,'Former','',true]);
+for(const memberIds of ['alex',null,['abc'],[a,a],Array.from({length:13},()=>crypto.randomUUID()),[unknown],[archived]]){
+  assert.throws(()=>ctx.createCalendarEvent(key,crypto.randomUUID(),{...input,memberIds}),/profile/i);
+  assert.equal(events.size,0);
+}
+const taggedRequest=crypto.randomUUID(),taggedInput={...input,memberIds:[b,a]};
+const tagged=ctx.createCalendarEvent(key,taggedRequest,taggedInput),expected=[a,b].sort();
+assert.deepEqual(Array.from(tagged.memberIds),expected);
+const row=events.get(tagged.id);assert.equal(row.getTitle(),input.title);assert.equal(row.getDescription(),input.description);
+assert.equal(row.getGuestList().length,0);assert.equal(row.tags.size,1);
+assert.deepEqual(Array.from(ctx.createCalendarEvent(key,taggedRequest,taggedInput).memberIds),expected);
+assert.equal(events.size,1);
+const refresh=()=>ctx.getCalendarRange(key,input.date,input.date).events.find(e=>e.id===tagged.id);
+assert.deepEqual(Array.from(refresh().memberIds),expected);
+assert.throws(()=>ctx.updateCalendarEvent(key,tagged.id,tagged.revision,{...input,title:'Must not save',memberIds:[unknown]}),/profile/i);
+assert.equal(row.getTitle(),input.title);
+const legacy=ctx.updateCalendarEvent(key,tagged.id,tagged.revision,input);
+assert.deepEqual(Array.from(legacy.memberIds),expected);
+const single=ctx.updateCalendarEvent(key,tagged.id,legacy.revision,{...input,allDay:true,memberIds:[b]});
+assert.deepEqual(Array.from(refresh().memberIds),[b]);assert.equal(refresh().allDay,true);
+const shared=ctx.updateCalendarEvent(key,tagged.id,single.revision,{...input,memberIds:[]});
+assert.deepEqual(Array.from(refresh().memberIds),[]);assert.equal(row.tags.size,0);
+const oldGet=row.getTag;row.getTag=()=>{throw new Error('calendar temporarily unavailable')};
+assert.equal(refresh().profilesUnavailable,true);row.getTag=oldGet;
+ctx.deleteCalendarEvent(key,shared.id,shared.revision);
+assert.equal(events.size,0);
+console.log('PASS: create, retry, refresh, multi-profile tags, invalid/archived IDs, legacy edit, clear and read failure');
 const pending=crypto.randomUUID();failCreate=true;
 assert.throws(()=>ctx.createCalendarEvent(key,pending,input),/Calendar unavailable/);failCreate=false;
 assert.throws(()=>ctx.createCalendarEvent(key,pending,input),/previous save is unconfirmed/);

@@ -66,6 +66,27 @@
     @media(hover:hover){.meal-date:hover,.meal-empty-day:hover,.meal-summary-row:hover{background:var(--light)}}
     @media(max-width:540px){.meal-nav strong{font-size:.8rem}.meal-summary-row{padding:9px;gap:3px;grid-template-columns:1fr}.meal-date{padding:9px}.meal-actions{gap:5px}.meal-actions button{font-size:.79rem;padding:6px 9px}.meal-card .heading{align-items:center;gap:6px}}
     @media(max-width:380px){.meal-card .meal-actions{flex-basis:100%;justify-content:space-between}.meal-nav button{padding:5px 7px}}
+
+    .event-people{border:0;min-width:0;margin:14px 0 12px;padding:0}
+    .event-people legend{font-size:.92rem;font-weight:650;margin:0 0 8px;padding:0}
+    .event-people-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(79px,100%),1fr));gap:8px}
+    .event-person{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;min-height:80px;border-radius:15px;background:var(--card,#fff);color:var(--ink);border:1px solid var(--line);padding:9px 4px 7px;font-size:.82rem;line-height:1.22}
+    .event-person[aria-pressed=true]{background:var(--light);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+    .event-person[aria-pressed=true]::after{content:'✓';position:absolute;right:5px;top:5px;display:grid;place-items:center;background:var(--accent);border:2px solid white;width:19px;height:19px;border-radius:50%;color:white;font-size:13px;font-weight:750;line-height:1}
+    .event-person:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+    .event-person .avatar{width:44px;height:44px;font-size:1.12rem;background:var(--light)}
+    .event-person[aria-pressed=true] .avatar{background:white}
+    .event-person span{max-width:100%;overflow-wrap:anywhere}
+    .event-person .avatar{flex:none}
+    .event-person[aria-pressed=true] span{font-weight:700}
+    .event-people-list .event-person{touch-action:manipulation}
+    .event-people:disabled .event-person{opacity:1;cursor:default}
+    .event .event-who{display:flex;align-items:center;gap:5px;margin-top:5px;min-width:0;line-height:1.2;color:var(--muted);font-weight:500;font-size:.8rem}
+    .event-who .avatar{min-width:24px;width:24px;height:24px;flex-shrink:0;font-size:.75rem}
+    .event-who .avatar+.avatar{margin-left:-10px;box-shadow:0 0 0 2px white}
+    .event-who-names{overflow-wrap:anywhere}
+    .compact-event .event-who-names{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+    @media(max-width:540px){.event-people-list{gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(68px,100%),1fr))}.event-person{padding-inline:2px;font-size:.77rem}.event-person .avatar{width:40px;height:40px}}
   </style>
 </head>
 <body>
@@ -167,6 +188,11 @@
     <div class="meal-dialog-top"><h2 id="eventHeading">Add event</h2><button id="eventCancel" type="button">Cancel</button></div>
     <form id="eventForm">
       <label for="eventTitle">Event name</label><input id="eventTitle" class="field" required maxlength="160" placeholder="e.g. Dentist appointment">
+      <fieldset class="event-people" id="eventPeopleField">
+        <legend>Who’s going?</legend>
+        <div id="eventPeople" class="event-people-list"></div>
+        <small id="eventPeopleNote" hidden>Couldn’t load profiles. Saved assignments will stay unchanged.</small>
+      </fieldset>
       <label class="auto-check"><input id="eventAllDay" type="checkbox">All day</label>
       <div class="event-date-fields"><div><label for="eventDate">Start date</label><input id="eventDate" class="field" type="date" required min="2000-01-01" max="2100-12-31"><div id="eventStartTimeRow"><label for="eventStartTime">Start time</label><input id="eventStartTime" class="field" type="time" value="09:00" required></div></div>
       <div><label for="eventEndDate">End date</label><input id="eventEndDate" class="field" type="date" required min="2000-01-01" max="2100-12-31"><div id="eventEndTimeRow"><label for="eventEndTime">End time</label><input id="eventEndTime" class="field" type="time" value="10:00" required></div></div></div>
@@ -630,21 +656,25 @@
   function sourceList(){return calState?.sources||[];}
   function visibleCalendarEvents(events,filter=calendarFilter){
     if(!filter)return events;
-    if(filter.startsWith('member:'))return events.filter(e=>(!e.sourceId||e.sourceId==='family')||e.memberId===filter.slice(7));
+    if(filter.startsWith('member:'))return events.filter(e=>{
+      const ids=eventProfileIds(e);
+      return ids.includes(filter.slice(7))||(!ids.length&&(!e.sourceId||e.sourceId==='family'));
+    });
     if(filter.startsWith('source:'))return events.filter(e=>(e.sourceId||'family')===filter.slice(7));
     return events;
   }
   function resetCalendarFilter(redraw=true){if(!calendarFilter)return;calendarFilter='';filterActivity=0;if(redraw&&data)renderCalendar();}
   function renderCalendarFilter(){
     const sources=sourceList(),select=$('calendarFilter'),items=[['','Everyone · all calendars']];
-    if(sources.length){
-      items.push(['source:family','Family calendar only']);
-      for(const member of data?.members||[])if(sources.some(s=>s.memberId===member.id))items.push(['member:'+member.id,member.name+' + family']);
+    const members=data?.members||[];
+    if(sources.length||members.length){
+      if(sources.length)items.push(['source:family','Family calendar only']);
+      for(const member of members)items.push(['member:'+member.id,member.name+' + family']);
       for(const s of sources)items.push(['source:'+s.id,s.name]);
     }
     if(!items.some(([v])=>v===calendarFilter))calendarFilter='';
     select.replaceChildren();for(const [value,label] of items){const o=newEl('option',label);o.value=value;select.append(o);}
-    select.value=calendarFilter;$('calendarFilterRow').hidden=!sources.length;
+    select.value=calendarFilter;$('calendarFilterRow').hidden=items.length<2;
     $('calendarFilterReset').hidden=!calendarFilter;$('calendarFilterRow').classList.toggle('is-filtered',!!calendarFilter);
   }
   $('calendarFilter').onchange=()=>{calendarFilter=$('calendarFilter').value;filterActivity=Date.now();renderCalendar();};
@@ -671,12 +701,65 @@
     }
   }
   function eventColor(ev){return ev.sourceId&&ev.sourceId!=='family'&&/^#[0-9a-f]{6}$/i.test(ev.color||'')?ev.color:'var(--accent)';}
+
+  // Empty selection means a shared event. Keep this draft separate from profile navigation.
+  let eventPeopleDraft=new Set();
+  function eventProfileIds(ev){
+    if(ev?.sourceId&&ev.sourceId!=='family')return ev.memberId?[ev.memberId]:[];
+    return Array.isArray(ev?.memberIds)?ev.memberIds:[];
+  }
+  function eventProfile(id){
+    return (data?.members||[]).find(m=>m.id===id)||{id,name:'Former profile'};
+  }
+  function eventPortrait(person){
+    const a=avatar(person.name,person.id?memberPhotos.get(person.photoId):photoCache);
+    a.setAttribute('aria-hidden','true');
+    return a;
+  }
+  function updateEventPeople(){
+    for(const button of $('eventPeople').children){
+      const id=button.dataset.person;
+      button.setAttribute('aria-pressed',String(id?eventPeopleDraft.has(id):!eventPeopleDraft.size));
+    }
+  }
+  function buildEventPeople(ev){
+    const list=$('eventPeople'),ids=eventProfileIds(ev),readonly=ev.editable===false;
+    eventPeopleDraft=new Set(ids);list.replaceChildren();
+    const members=data?.members||[];
+    $('eventPeopleField').hidden=readonly?!ids.length:!members.length&&!ids.length&&!ev.profilesUnavailable;
+    $('eventPeopleNote').hidden=!ev.profilesUnavailable;
+    const choices=readonly?ids.map(eventProfile):[
+      {id:'',name:'Everyone'},...members,...ids.filter(id=>!members.some(m=>m.id===id)).map(eventProfile)
+    ];
+    for(const person of choices){
+      const b=newEl('button',undefined,'event-person');b.type='button';b.dataset.person=person.id;
+      b.setAttribute('aria-label',person.name);b.disabled=readonly;
+      b.append(eventPortrait(person),newEl('span',person.name));
+      b.onclick=()=>{
+        if(eventSaving||eventEditing?.editable===false||eventEditing?.profilesUnavailable)return;
+        if(!person.id)eventPeopleDraft.clear();
+        else if(eventPeopleDraft.has(person.id))eventPeopleDraft.delete(person.id);
+        else eventPeopleDraft.add(person.id);
+        updateEventPeople();
+      };
+      list.append(b);
+    }
+    updateEventPeople();
+  }
+  function appendEventPeople(detail,row,ev,compact){
+    const people=eventProfileIds(ev).map(eventProfile);if(!people.length)return;
+    const names=people.map(m=>m.name).join(', '),group=newEl('span',undefined,'event-who');
+    for(const person of people.slice(0,compact?2:3))group.append(eventPortrait(person));
+    group.append(newEl('span',names,'event-who-names'));detail.append(group);
+    row.setAttribute('aria-label','Open event: '+ev.title+' · '+names);
+  }
   function calendarEventRow(ev,day,compact=false){
     const row=newEl('button',undefined,'event'+(compact?' compact-event':''));row.type='button';row.disabled=!connected;row.setAttribute('aria-label','Open event: '+ev.title);
     const label=ev.allDay?'All day':ev.date<day?'Continues':fmt(new Date(ev.start),{hour:'numeric',minute:'2-digit'});
     const detail=newEl('div'),title=newEl('span',ev.title,'event-title');detail.style.borderLeftColor=eventColor(ev);detail.append(title);
     if(ev.sourceId&&ev.sourceId!=='family')detail.append(newEl('span',ev.sourceName,'event-source'));
     if(ev.location&&!compact)detail.append(newEl('span',ev.location,'event-location'));
+    appendEventPeople(detail,row,ev,compact);
     row.append(newEl('time',label),detail);row.onclick=()=>openEvent(ev);return row;
   }
   // Calendar range navigation and local, reversible display preferences.
@@ -820,6 +903,7 @@
   function eventBusy(value){
     eventSaving=value;const readonly=eventEditing?.editable===false;
     for(const field of eventFields)$(field).disabled=value||readonly;
+    $('eventPeopleField').disabled=value||eventEditing?.editable===false||!!eventEditing?.profilesUnavailable;
     $('eventSave').disabled=value;$('eventDelete').disabled=value;$('eventCancel').disabled=value;
     const period=currentPeriod();$('addEvent').disabled=!connected||value||calState?.from!==period.from||calState?.to!==period.to||calState?.primaryReady===false;
   }
@@ -828,6 +912,7 @@
     const date=selected||dateKey(new Date());
     eventEditing=event?{...event}: {requestId:id(),editable:true};
     $('eventHeading').textContent=event?(event.editable?'Edit event':'Event details'):'Add event';
+    buildEventPeople(eventEditing);
     $('eventTitle').value=event?.title||'';$('eventAllDay').checked=event?.allDay===true;
     $('eventDate').value=event?.date||date;$('eventEndDate').value=event?.endDate||date;
     $('eventStartTime').value=event?.startTime||'09:00';$('eventEndTime').value=event?.endTime||'10:00';
@@ -840,11 +925,12 @@
   $('eventCancel').onclick=()=>{if(!eventSaving)$('eventDialog').close();};
   $('eventDialog').oncancel=e=>{if(eventSaving)e.preventDefault();};
   function eventPayload(){
-    return {title:$('eventTitle').value.trim(),date:$('eventDate').value,endDate:$('eventEndDate').value,allDay:$('eventAllDay').checked===true,startTime:$('eventStartTime').value,endTime:$('eventEndTime').value,location:$('eventLocation').value.trim(),description:$('eventDescription').value.trim()};
+    return {...(eventEditing?.profilesUnavailable?{}:{memberIds:[...eventPeopleDraft].sort()}),title:$('eventTitle').value.trim(),date:$('eventDate').value,endDate:$('eventEndDate').value,allDay:$('eventAllDay').checked===true,startTime:$('eventStartTime').value,endTime:$('eventEndTime').value,location:$('eventLocation').value.trim(),description:$('eventDescription').value.trim()};
   }
   function sameEvent(event,input){
     return !!event&&event.title===input.title&&event.date===input.date&&event.endDate===input.endDate&&event.allDay===input.allDay&&
-      (input.allDay||(event.startTime===input.startTime&&event.endTime===input.endTime))&&event.location===input.location&&event.description===input.description;
+      (input.allDay||(event.startTime===input.startTime&&event.endTime===input.endTime))&&event.location===input.location&&event.description===input.description&&
+      (input.memberIds===undefined||(!event.profilesUnavailable&&JSON.stringify(eventProfileIds(event).slice().sort())===JSON.stringify(input.memberIds)));
   }
   async function commitCalendarEvent(input,remove=false){
     if(!eventEditing||eventEditing.editable===false||eventSaving||!connected)return false;
@@ -858,6 +944,8 @@
       if(!remove){
         if(!result?.id)throw new Error('The event save was not confirmed.');
         eventEditing={...result};$('eventDelete').hidden=result.editable===false;
+        if(input.memberIds!==undefined&&(result.profilesUnavailable||JSON.stringify(eventProfileIds(result).slice().sort())!==JSON.stringify(input.memberIds)))
+          throw new Error('The event was saved, but its profiles were not confirmed. Check the selection and save again here instead of creating a new event.');
         if(!sameEvent(result,input))throw new Error('The returned event differs from your edits. Check Google Calendar or save the edits again.');
         resetCalendarFilter(false);selected=result.date;calendarAnchor=result.date;if(data)renderCalendar();
       }

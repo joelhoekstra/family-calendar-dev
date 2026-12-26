@@ -1003,6 +1003,39 @@ function calendarLocal_(date,time){
   if(Utilities.formatDate(parsed,CONFIG.TIME_ZONE,'yyyy-MM-dd HH:mm')!==value)throw new Error('That local time does not exist. Choose a different time.');
   return parsed;
 }
+// A custom event tag stores household profile IDs, not names, photos or guests.
+// Keep these helpers private. An absent field from a pre-upgrade client means
+// "do not touch assignments", whereas an explicit empty array means Everyone.
+const EVENT_PROFILES_TAG_='familydisplaymembersv1';
+function eventProfileIds_(ids){
+  if(!Array.isArray(ids)||ids.length>12||ids.some(id=>!validId_(id))||new Set(ids).size!==ids.length)
+    throw new Error('Choose up to 12 different household profiles.');
+  return ids.slice().sort();
+}
+function readEventProfiles_(event){
+  const raw=event.getTag(EVENT_PROFILES_TAG_);
+  return raw?eventProfileIds_(String(raw).split(',')):[];
+}
+function checkEventProfiles_(p,ids,event){
+  if(!ids || !ids.length)return;
+  const active=new Set(rows_(members_(sheets_(p)),4).filter(r=>r[0]&&r[3]!==true).map(r=>String(r[0])));
+  // Existing events may refer to a person who was later archived.
+  const previous=event?readEventProfiles_(event):[];
+  if(ids.some(id=>!active.has(id)&&!previous.includes(id)))throw new Error('Profile not found. Refresh the family profiles.');
+}
+function writeEventProfiles_(event,ids,creating){
+  if(ids===undefined||(!ids.length&&creating))return;
+  try{
+    const before=creating?'':readEventProfiles_(event).join(','),after=ids.join(',');
+    if(before===after)return;
+    if(after)event.setTag(EVENT_PROFILES_TAG_,after);
+    else event.deleteTag(EVENT_PROFILES_TAG_);
+  }catch(_){
+    // The event already exists. Return its ID and latest revision to the editor
+    // so a retry edits that event instead of creating a duplicate.
+    return false;
+  }
+}
 function eventInput_(input){
   if(!input||typeof input!=='object'||typeof input.allDay!=='boolean')throw new Error('Invalid event.');
   const title=text_(input.title,160),date=calendarDate_(input.date),endDate=calendarDate_(input.endDate);
@@ -1011,25 +1044,29 @@ function eventInput_(input){
   const start=input.allDay?calendarLocal_(date,'12:00'):calendarLocal_(date,input.startTime);
   const end=input.allDay?calendarLocal_(calendarShift_(endDate,1),'12:00'):calendarLocal_(endDate,input.endTime);
   if(end<=start)throw new Error('The end must be after the start.');
-  return {title,location,description,allDay:input.allDay,start,end};
+  const memberIds=input.memberIds===undefined?undefined:eventProfileIds_(input.memberIds);
+  return {title,location,description,allDay:input.allDay,start,end,memberIds};
 }
 function eventEditable_(event){
   // Do not modify invitations, recurring series or special event types.
   try{return event.isOwnedByMe()&&!event.isRecurringEvent()&&event.getGuestList().length===0&&event.getEventType()===CalendarApp.EventType.DEFAULT;}
   catch(_){return false;}
 }
-function eventDto_(e){
+function eventDto_(e,includeProfiles=true){
   const allDay=e.isAllDayEvent(),start=allDay?e.getAllDayStartDate():e.getStartTime(),end=allDay?e.getAllDayEndDate():e.getEndTime();
   const date=Utilities.formatDate(start,CONFIG.TIME_ZONE,'yyyy-MM-dd');
   const lastDate=Utilities.formatDate(new Date(end.getTime()-1),CONFIG.TIME_ZONE,'yyyy-MM-dd');
   const endDate=allDay?lastDate:Utilities.formatDate(end,CONFIG.TIME_ZONE,'yyyy-MM-dd');
-  let location='',description='',revision='';
+  let location='',description='',revision='',memberIds=[],profilesUnavailable=false;
+  if(includeProfiles){
+    try{memberIds=readEventProfiles_(e);}catch(_){profilesUnavailable=true;}
+  }
   try{location=String(e.getLocation()||'');}catch(_){}
   try{description=String(e.getDescription()||'');}catch(_){}
   try{revision=e.getLastUpdated().toISOString();}catch(_){}
   return {id:e.getId(),title:e.getTitle()||'(Untitled)',date,lastDate,endDate,start:start.toISOString(),end:end.toISOString(),allDay,
     startTime:allDay?'':Utilities.formatDate(start,CONFIG.TIME_ZONE,'HH:mm'),endTime:allDay?'':Utilities.formatDate(end,CONFIG.TIME_ZONE,'HH:mm'),
-    location,description,editable:!!revision&&eventEditable_(e),revision};
+    location,description,memberIds,profilesUnavailable,editable:!!revision&&eventEditable_(e),revision};
 }
 // Calendar settings are private script properties. Subscription URLs are never
 // returned to the browser, and are not written into the GitHub repository.
@@ -1101,14 +1138,14 @@ function sourceEvent_(event,source){
   // An event from a secondary calendar must not be editable via the primary
   // calendar mutation endpoints, even when its provider ID happens to match.
   const e={...event,id:'source:'+source.id+':'+hash_(event.id+'|'+event.start).slice(0,40),sourceId:source.id,sourceName:source.name,color:source.color,
-    memberId:source.memberId||'',editable:false,revision:''};
+    memberId:source.memberId||'',memberIds:[],profilesUnavailable:false,editable:false,revision:''};
   if(source.busyOnly){e.title='Busy';e.location='';e.description='';}
   return e;
 }
-function readGoogleRange_(cal,from,to){
+function readGoogleRange_(cal,from,to,includeProfiles=false){
   const start=calendarLocal_(calendarShift_(from,-1),'00:00'),end=calendarLocal_(calendarShift_(to,2),'00:00'),events=[];let skipped=0;
   for(const item of cal.getEvents(start,end)){
-    try{const event=eventDto_(item);if(event.date<=to&&event.lastDate>=from)events.push(event);}catch(_){skipped++;}
+    try{const event=eventDto_(item,includeProfiles);if(event.date<=to&&event.lastDate>=from)events.push(event);}catch(_){skipped++;}
   }
   return {events,skipped};
 }
@@ -1120,7 +1157,7 @@ function getCalendarRange(key,from,to){
   const p=authorized_(key);calendarRangeGuard_(from,to);
   const sources=getSources_(p),warnings=[],events=[];let primaryReady=false,skipped=0;
   try{
-    const r=readGoogleRange_(familyCalendar_(),from,to);events.push(...r.events.map(e=>({...e,sourceId:'family',sourceName:'Family calendar',color:'#1e6e62',memberId:''})));skipped+=r.skipped;primaryReady=true;
+    const r=readGoogleRange_(familyCalendar_(),from,to,true);events.push(...r.events.map(e=>({...e,sourceId:'family',sourceName:'Family calendar',color:'#1e6e62',memberId:''})));skipped+=r.skipped;primaryReady=true;
   }catch(_){warnings.push('Family calendar unavailable. Check Google permissions.');}
   for(const source of sources.filter(s=>s.kind==='google')){
     try{
@@ -1170,6 +1207,7 @@ function createCalendarEvent(key,requestId,input){
       if(!found)throw new Error('This request was already used. Check Google Calendar before creating another event.');
       return eventDto_(found);
     }
+    checkEventProfiles_(p,args.memberIds);
     // Persist a pending marker before the external write: a retry cannot
     // accidentally create another event after a lost response.
     sh.appendRow([requestId,'',new Date()]);
@@ -1177,6 +1215,7 @@ function createCalendarEvent(key,requestId,input){
     const options={description:args.description,location:args.location};
     const event=args.allDay?cal.createAllDayEvent(args.title,args.start,args.end,options):cal.createEvent(args.title,args.start,args.end,options);
     sh.getRange(sh.getLastRow(),2).setValue(event.getId());
+    writeEventProfiles_(event,args.memberIds,true);
     return eventDto_(event);
   });
 }
@@ -1188,11 +1227,13 @@ function requireEditableEvent_(cal,id,revision){
   return event;
 }
 function updateCalendarEvent(key,id,revision,input){
-  authorized_(key);const args=eventInput_(input),cal=familyCalendar_();
+  const p=authorized_(key),args=eventInput_(input),cal=familyCalendar_();
   return locked_(()=>{
     const event=requireEditableEvent_(cal,id,revision);
+    checkEventProfiles_(p,args.memberIds,event);
     if(args.allDay)event.setAllDayDates(args.start,args.end);else event.setTime(args.start,args.end);
     event.setTitle(args.title);event.setLocation(args.location);event.setDescription(args.description);
+    writeEventProfiles_(event,args.memberIds,false);
     return eventDto_(event);
   });
 }
